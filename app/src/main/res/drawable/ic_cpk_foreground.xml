@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon YACpkTool Android: kotak arsip dengan garis kompresi. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFB91C1C"
+        android:pathData="M22,30 L54,16 L86,30 L86,78 L54,92 L22,78 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M22,30 L54,44 L86,30 L54,16 Z"
+        android:fillAlpha="0.25" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M30,56 h10 v4 h-10 z M30,64 h16 v4 h-16 z M30,48 h22 v4 h-22 z" />
+</vector>

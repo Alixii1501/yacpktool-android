@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Hitam + merah Akatsuki sebagai aksen, mengikuti tema mod Rock Lee. -->
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="akatsuki_red">#FFB91C1C</color>
+    <color name="akatsuki_red_dark">#FF8B0000</color>
+    <color name="surface">#FFF5F5F5</color>
+    <color name="on_surface">#FF1A1A1E</color>
+    <color name="muted">#FF6B6B6B</color>
+    <color name="divider">#FFE0E0E0</color>
+    <color name="swatch_border">#FF9E9E9E</color>
+</resources>
