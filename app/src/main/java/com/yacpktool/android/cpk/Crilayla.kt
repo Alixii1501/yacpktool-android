@@ -14,9 +14,9 @@ package com.yacpktool.android.cpk
  * ```
  * 0x00  char[8]  "CRILAYLA"
  * 0x08  i32 LE   uncompressed_size (TIDAK termasuk 256 byte raw head)
- * 0x0C  i32 LE   compressed_size
- * 0x10  ...      payload terkompresi (compressed_size byte)
- * 0x10+comp ...  256 byte raw: 256 byte PERTAMA file asli (tidak terkompresi)
+ * 0x0C  i32 LE   uncompressed_header_offset (offset raw head dari 0x10)
+ * 0x10  ...      payload terkompresi (header_offset byte)
+ * 0x10+off ...   256 byte raw: 256 byte PERTAMA file asli (tidak terkompresi)
  * ```
  * File hasil = 256 byte raw head + byte hasil decode.
  * Total ukuran = uncompressed_size + 0x100.
@@ -52,21 +52,25 @@ object Crilayla {
         }
         require(isCompressed(input)) { "Magic CRILAYLA tidak ditemukan" }
         val uncompressedSize = UtfTable.readI32LE(input, 8)
-        val compressedSize = UtfTable.readI32LE(input, 12)
+        // Field di 0x0C adalah offset raw head relatif terhadap akhir
+        // header 0x10 (= ukuran payload terkompresi), sesuai
+        // CriPakTools DecompressCRILAYLA (uncompressed_header_offset).
+        val headerOffset = UtfTable.readI32LE(input, 12)
         require(uncompressedSize >= 0) { "CRILAYLA: uncompressed_size negatif ($uncompressedSize)" }
-        require(compressedSize >= 0) { "CRILAYLA: compressed_size negatif ($compressedSize)" }
+        require(headerOffset >= 0) { "CRILAYLA: header_offset negatif ($headerOffset)" }
         require(uncompressedSize <= MAX_DECOMPRESSED_SIZE) {
             "CRILAYLA: ukuran hasil dekompresi $uncompressedSize melebihi batas $MAX_DECOMPRESSED_SIZE"
         }
-        require(input.size == 0x10 + compressedSize + RAW_HEAD_SIZE) {
-            "CRILAYLA: ukuran blob ${input.size} tidak cocok dengan compressed_size $compressedSize"
+        val rawHeadStart = 0x10 + headerOffset
+        require(rawHeadStart + RAW_HEAD_SIZE <= input.size) {
+            "CRILAYLA: blob ${input.size} byte terlalu pendek untuk header_offset $headerOffset"
         }
 
         val result = ByteArray(uncompressedSize + RAW_HEAD_SIZE)
-        // 256 byte raw head disalin dari akhir blob.
-        input.copyInto(result, 0, 0x10 + compressedSize, 0x10 + compressedSize + RAW_HEAD_SIZE)
+        // 256 byte raw head disalin dari posisi header_offset.
+        input.copyInto(result, 0, rawHeadStart, rawHeadStart + RAW_HEAD_SIZE)
 
-        var inputOffset = input.size - RAW_HEAD_SIZE - 1
+        var inputOffset = rawHeadStart - 1
         var bitPool = 0
         var bitsLeft = 0
 

@@ -24,6 +24,7 @@
     <string name="extract_all">Ekstrak semua</string>
     <string name="extract_nothing">Tidak ada entri yang dipilih.</string>
     <string name="extract_done">Ekstraksi selesai: %1$d berhasil, %2$d gagal.</string>
+    <string name="extract_done_with_error">%1$s Penyebab pertama: %2$s</string>
     <string name="extract_failed">Gagal mengekstrak: %1$s</string>
     <string name="extract_one_failed">Gagal mengekstrak %1$s: %2$s</string>
     <string name="extract_single_done">%1$s berhasil diekstrak.</string>

@@ -149,6 +149,7 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                     ?: error("Tidak bisa membuka folder tujuan")
                 var done = 0
                 var failed = 0
+                var firstError: String? = null
                 for (entry in entries) {
                     try {
                         val dir = ensureDirs(root, entry.dirName)
@@ -161,6 +162,9 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                         } ?: error("Tidak bisa menulis ${entry.fileName}")
                     } catch (e: Exception) {
                         failed++
+                        if (firstError == null) {
+                            firstError = "${entry.displayName}: ${e.message ?: e.javaClass.simpleName}"
+                        }
                         _statusLive.postValue(
                             app.getString(R.string.extract_one_failed, entry.displayName, e.message ?: "?"),
                         )
@@ -168,8 +172,13 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                     done++
                     _progressLive.postValue(done * 100 / entries.size)
                 }
+                val summary = app.getString(R.string.extract_done, done - failed, failed)
                 _statusLive.postValue(
-                    app.getString(R.string.extract_done, done - failed, failed),
+                    if (firstError != null) {
+                        app.getString(R.string.extract_done_with_error, summary, firstError)
+                    } else {
+                        summary
+                    },
                 )
             }.onFailure { e ->
                 _statusLive.postValue(app.getString(R.string.extract_failed, e.message ?: "?"))

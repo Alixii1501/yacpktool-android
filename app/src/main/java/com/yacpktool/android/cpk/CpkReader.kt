@@ -309,7 +309,9 @@ object CpkReader {
     fun decodeStored(entry: CpkEntry, stored: ByteArray): ByteArray {
         if (!entry.compressed) return stored
         require(Crilayla.isCompressed(stored)) {
-            "Entri '${entry.displayName}' ditandai terkompresi tapi bukan CRILAYLA"
+            val head = stored.copyOfRange(0, minOf(8, stored.size))
+                .joinToString(" ") { "%02X".format(it) }
+            "Entri '${entry.displayName}' ditandai terkompresi tapi bukan CRILAYLA (8 byte pertama: $head)"
         }
         val decoded = Crilayla.decompress(stored)
         require(decoded.size.toLong() == entry.extractSize) {
