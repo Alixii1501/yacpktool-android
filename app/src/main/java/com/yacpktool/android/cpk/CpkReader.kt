@@ -246,6 +246,9 @@ object CpkReader {
      */
     var lastOffsetCorrection: Long? = null
 
+    /** Laporan pemindaian magic terakhir (untuk pesan error diagnostik). */
+    var lastScanReport: String? = null
+
     /**
      * Baca payload tersimpan satu entri (mentah). Untuk entri
      * terkompresi, kembalikan hasil dekompresi CRILAYLA (dan validasi
@@ -261,7 +264,7 @@ object CpkReader {
         }
         // Magic tidak ada di offset hasil hitungan: konvensi offset
         // arsip ini mungkin berbeda (mis. repack versi Lite). Pindai
-        // jendela ±2 MB mencari header CRILAYLA yang ukuran hasil
+        // jendela ±8 MB mencari header CRILAYLA yang ukuran hasil
         // dekompresinya cocok persis dengan ExtractSize entri ini.
         val healed = scanForCrilayla(source, entry)
         if (healed != null) {
@@ -274,12 +277,13 @@ object CpkReader {
 
     /** Cari blob CRILAYLA entri ini di sekitar offset hitungan. */
     private fun scanForCrilayla(source: DataSource, entry: CpkEntry): Pair<Long, ByteArray>? {
-        val window = 2L * 1024 * 1024
+        val window = 8L * 1024 * 1024
         val start = maxOf(0L, entry.fileOffset - window)
         val end = minOf(source.size, entry.fileOffset + window)
         if (end - start < 16) return null
         val buf = source.readAt(start, (end - start).toInt())
         val magic = "CRILAYLA".toByteArray(Charsets.US_ASCII)
+        val candidates = ArrayList<String>()
         var i = 0
         while (i + 16 <= buf.size) {
             var match = true
@@ -288,15 +292,27 @@ object CpkReader {
             }
             if (match) {
                 val uncompressed = UtfTable.readI32LE(buf, i + 8).toLong()
-                if (uncompressed + 0x100 == entry.extractSize) {
-                    val foundOffset = start + i
+                val foundOffset = start + i
+                val delta = foundOffset - entry.fileOffset
+                if (candidates.size < 8) {
+                    candidates.add("delta=$delta ukuran=$uncompressed")
+                }
+                if (uncompressed + 0x100 == entry.extractSize ||
+                    uncompressed == entry.extractSize
+                ) {
                     if (foundOffset + entry.fileSize <= source.size) {
                         val blob = source.readAt(foundOffset, entry.fileSize.toInt())
-                        return (foundOffset - entry.fileOffset) to blob
+                        lastScanReport = null
+                        return delta to blob
                     }
                 }
             }
             i++
+        }
+        lastScanReport = if (candidates.isEmpty()) {
+            "tidak ada magic CRILAYLA dalam ±8 MB dari offset hitungan"
+        } else {
+            "magic CRILAYLA terdekat: " + candidates.joinToString("; ")
         }
         return null
     }
@@ -359,7 +375,8 @@ object CpkReader {
         require(Crilayla.isCompressed(stored)) {
             val head = stored.copyOfRange(0, minOf(8, stored.size))
                 .joinToString(" ") { "%02X".format(it) }
-            "Entri '${entry.displayName}' ditandai terkompresi tapi bukan CRILAYLA (8 byte pertama: $head)"
+            val scan = lastScanReport?.let { " Pemindaian: $it." } ?: ""
+            "Entri '${entry.displayName}' ditandai terkompresi tapi bukan CRILAYLA (8 byte pertama: $head).$scan"
         }
         val decoded = Crilayla.decompress(stored)
         require(decoded.size.toLong() == entry.extractSize) {
