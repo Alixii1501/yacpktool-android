@@ -109,7 +109,12 @@ object CpkReader {
                 require(abs >= 0 && fileSize >= 0 && abs + fileSize <= source.size) {
                     "TOC tidak konsisten: entri '$dir/$name' di luar file (offset=$abs size=$fileSize)"
                 }
-                entries.add(CpkEntry(dir, name, fileSize, extractSize, abs, id))
+                entries.add(
+                    CpkEntry(
+                        dir, name, fileSize, extractSize, abs, id,
+                        userString = tocTable.stringValue(r, "UserString"),
+                    ),
+                )
             }
 
             // --- ETOC (best-effort): LocalDir per baris, urutan sama dengan TOC ---

@@ -110,13 +110,17 @@ class ArchiveFragment : Fragment() {
                 val compressed = archive.entries.count { it.compressed }
                 val totalRaw = archive.entries.sumOf { it.extractSize }
                 val totalStored = archive.entries.sumOf { it.fileSize }
-                getString(
+                val userStrings = archive.entries.mapNotNull { it.userString }
+                    .filter { it.isNotEmpty() }.distinct()
+                val base = getString(
                     R.string.archive_info,
                     archive.entries.size,
                     compressed,
                     EntryAdapter.formatSize(totalRaw),
                     EntryAdapter.formatSize(totalStored),
                 )
+                if (userStrings.isEmpty()) base
+                else base + "\nUserString: " + userStrings.joinToString(" | ")
             }
         }
     }

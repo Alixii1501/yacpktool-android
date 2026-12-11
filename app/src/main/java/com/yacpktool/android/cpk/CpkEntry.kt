@@ -20,6 +20,8 @@ data class CpkEntry(
     val fileOffset: Long,
     val id: Long = -1,
     val fromItoc: Boolean = false,
+    /** Kolom UserString TOC bila ada (penanda enkripsi CRI_CFATTR). */
+    val userString: String? = null,
 ) {
     /** Jalur lengkap di dalam arsip, mis. "data_win32/char/1roc.xfbin". */
     val fullPath: String
