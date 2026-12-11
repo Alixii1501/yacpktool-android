@@ -88,7 +88,12 @@ object CpkReader {
         if (header.hasToc) {
             val (tocTable, masked) = readPacketTable(source, header.tocOffset, "TOC ")
             tocMasked = masked
-            require(tocTable.name == "TOC") { "Nama tabel TOC bukan TOC: ${tocTable.name}" }
+            // Nama tabel TOC asli CRIWARE adalah "CpkTocInfo" (terverifikasi
+            // di data1.cpk Storm 4, 2026-12-11); "TOC" diterima untuk arsip
+            // hasil pack versi lama aplikasi ini.
+            require(tocTable.name == "CpkTocInfo" || tocTable.name == "TOC") {
+                "Nama tabel TOC tidak dikenal: ${tocTable.name}"
+            }
             val addOffset = minOf(header.contentOffset, minOf(header.tocOffset, 0x800L))
             for (r in tocTable.rows.indices) {
                 val dir = tocTable.stringValue(r, "DirName") ?: ""

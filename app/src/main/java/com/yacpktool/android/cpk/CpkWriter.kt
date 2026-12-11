@@ -84,7 +84,7 @@ object CpkWriter {
                     "ID" to e.id.toLong(),
                 )
             }
-        val dummyToc = UtfTable.build("TOC", tocColumns, tocRows(List(entries.size) { 0L }))
+        val dummyToc = UtfTable.build("CpkTocInfo", tocColumns, tocRows(List(entries.size) { 0L }))
         val tocOffset = HEADER_PAD.toLong()
         val contentOffset = CpkReader.alignUp(
             HEADER_PAD.toLong() + 16 + dummyToc.size, align,
@@ -99,7 +99,7 @@ object CpkWriter {
             cursor += CpkReader.alignUp(e.storedSize, align)
         }
         val realToc = UtfTable.build(
-            "TOC", tocColumns,
+            "CpkTocInfo", tocColumns,
             tocRows(absoluteOffsets.map { it - addOffset }),
         )
         require(realToc.size == dummyToc.size) {
