@@ -163,8 +163,30 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                         } ?: error("Tidak bisa menulis ${entry.fileName}")
                     } catch (e: Exception) {
                         failed++
+                        // Simpan payload mentah untuk analisis format
+                        // (mis. arsip repack terenkripsi/kompresi lain).
+                        var rawNote = ""
+                        runCatching {
+                            val dir = ensureDirs(root, entry.dirName)
+                            val rawName = entry.fileName + ".raw.bin"
+                            dir.findFile(rawName)?.delete()
+                            val rawFile = dir.createFile("application/octet-stream", rawName)
+                            if (rawFile != null) {
+                                app.contentResolver.openOutputStream(rawFile.uri, "wt")?.use { out ->
+                                    var remaining = entry.fileSize
+                                    var pos = entry.fileOffset
+                                    while (remaining > 0) {
+                                        val chunk = minOf(remaining, 65536L).toInt()
+                                        out.write(src.readAt(pos, chunk))
+                                        pos += chunk
+                                        remaining -= chunk
+                                    }
+                                }
+                                rawNote = " Payload mentah disimpan sebagai $rawName untuk analisis."
+                            }
+                        }
                         if (firstError == null) {
-                            firstError = "${entry.displayName}: ${e.message ?: e.javaClass.simpleName}"
+                            firstError = "${entry.displayName}: ${e.message ?: e.javaClass.simpleName}$rawNote"
                         }
                         _statusLive.postValue(
                             app.getString(R.string.extract_one_failed, entry.displayName, e.message ?: "?"),

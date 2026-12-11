@@ -11,8 +11,8 @@ android {
         applicationId = "com.yacpktool.android"
         minSdk = 30
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.0.0-v5"
+        versionCode = 6
+        versionName = "1.0.0-v6"
 
         // 64-bit saja (sesuai standar proyek ini): tanpa armeabi-v7a / x86.
         ndk {
