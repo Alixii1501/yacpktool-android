@@ -45,7 +45,7 @@ class PackFragment : Fragment() {
     private val createCpkLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
             val folder = folderUri ?: return@registerForActivityResult
-            if (uri != null) viewModel.packFolder(folder, uri)
+            if (uri != null) viewModel.packFolder(folder, uri, binding.cc2CheckBox.isChecked)
         }
 
     override fun onCreateView(

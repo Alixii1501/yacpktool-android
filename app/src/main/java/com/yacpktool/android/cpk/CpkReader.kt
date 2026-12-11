@@ -255,6 +255,13 @@ object CpkReader {
     var lastScanReport: String? = null
 
     /**
+     * Jumlah entri yang didekripsi CC2 (Naruto Storm) pada operasi
+     * ekstrak berjalan — direset CpkViewModel sebelum ekstrak, dibaca
+     * sesudahnya untuk status. Lihat [Cc2Crypto].
+     */
+    var lastCc2DecryptedCount: Int = 0
+
+    /**
      * Baca payload tersimpan satu entri (mentah). Untuk entri
      * terkompresi, kembalikan hasil dekompresi CRILAYLA (dan validasi
      * ukurannya terhadap ExtractSize).
@@ -264,7 +271,12 @@ object CpkReader {
             "Entri '${entry.displayName}' terlalu besar untuk dibaca sekaligus (${entry.fileSize} byte)"
         }
         val stored = source.readAt(entry.fileOffset, entry.fileSize.toInt())
-        if (!entry.compressed || Crilayla.isCompressed(stored)) {
+        if (!entry.compressed || Crilayla.isCompressed(stored) ||
+            Cc2Crypto.isCc2Encrypted(stored)
+        ) {
+            // Jalur utama: plaintext, CRILAYLA polos, atau payload
+            // terenkripsi CC2 (Naruto Storm) yang didekripsi di
+            // decodeStored sebelum CRILAYLA.
             return decodeStored(entry, stored)
         }
         // Magic tidak ada di offset hasil hitungan: konvensi offset
@@ -328,14 +340,36 @@ object CpkReader {
             out.write(readEntryBytes(source, entry))
             return
         }
-        openStoredStream(source, entry).use { input ->
+        // Entri tak terkompresi pun bisa terenkripsi CC2 (mis. xfbin
+        // NUCC di arsip Naruto Storm): deteksi dari 4 byte pertama,
+        // lalu alirkan lewat XOR streaming agar entri besar tidak
+        // dimuat penuh ke memori.
+        val head = if (entry.fileSize >= 4) {
+            source.readAt(entry.fileOffset, 4)
+        } else {
+            ByteArray(0)
+        }
+        val encrypted = Cc2Crypto.isCc2Encrypted(head)
+        if (encrypted) lastCc2DecryptedCount++
+        val raw = openStoredStream(source, entry)
+        val input = if (encrypted) Cc2Crypto.XorInputStream(raw) else raw
+        input.use {
             val buf = ByteArray(COPY_CHUNK)
             var read: Int
-            while (input.read(buf).also { read = it } != -1) {
+            while (it.read(buf).also { r -> read = r } != -1) {
                 out.write(buf, 0, read)
             }
         }
     }
+
+    /**
+     * True bila payload tersimpan [entry] terdeteksi terenkripsi CC2
+     * (dari 4 byte pertamanya) — dipakai replace agar file pengganti
+     * dienkripsi ulang dengan cara yang sama.
+     */
+    fun isEntryCc2Encrypted(source: DataSource, entry: CpkEntry): Boolean =
+        entry.fileSize >= 4 &&
+            Cc2Crypto.isCc2Encrypted(source.readAt(entry.fileOffset, 4))
 
     /**
      * Buka stream baca atas payload TERSIMPAN satu entri (chunk 64 KB
@@ -374,16 +408,25 @@ object CpkReader {
         }
     }
 
-    /** Dekode payload tersimpan: CRILAYLA bila fileSize < extractSize. */
+    /**
+     * Dekode payload tersimpan: dekripsi CC2 dulu bila terdeteksi
+     * (Naruto Storm), lalu CRILAYLA bila fileSize < extractSize.
+     */
     fun decodeStored(entry: CpkEntry, stored: ByteArray): ByteArray {
-        if (!entry.compressed) return stored
-        require(Crilayla.isCompressed(stored)) {
-            val head = stored.copyOfRange(0, minOf(8, stored.size))
+        val plain = if (Cc2Crypto.isCc2Encrypted(stored)) {
+            lastCc2DecryptedCount++
+            Cc2Crypto.cc2Xor(stored)
+        } else {
+            stored
+        }
+        if (!entry.compressed) return plain
+        require(Crilayla.isCompressed(plain)) {
+            val head = plain.copyOfRange(0, minOf(8, plain.size))
                 .joinToString(" ") { "%02X".format(it) }
             val scan = lastScanReport?.let { " Pemindaian: $it." } ?: ""
             "Entri '${entry.displayName}' ditandai terkompresi tapi bukan CRILAYLA (8 byte pertama: $head).$scan"
         }
-        val decoded = Crilayla.decompress(stored)
+        val decoded = Crilayla.decompress(plain)
         require(decoded.size.toLong() == entry.extractSize) {
             "CRILAYLA: ukuran hasil ${decoded.size} tidak cocok dengan ExtractSize ${entry.extractSize} untuk '${entry.displayName}'"
         }

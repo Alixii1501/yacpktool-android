@@ -26,6 +26,7 @@
     <string name="extract_nothing">Tidak ada entri yang dipilih.</string>
     <string name="extract_done">Ekstraksi selesai: %1$d berhasil, %2$d gagal.</string>
     <string name="extract_done_with_error">%1$s Penyebab pertama: %2$s</string>
+    <string name="extract_cc2_decrypted">%1$s %2$d entri didekripsi CC2 (Naruto Storm).</string>
     <string name="extract_offset_corrected">%1$s Offset arsip dikoreksi %2$d byte.</string>
     <string name="extract_failed">Gagal mengekstrak: %1$s</string>
     <string name="extract_one_failed">Gagal mengekstrak %1$s: %2$s</string>
@@ -42,7 +43,9 @@
     <string name="output_name">Nama file .cpk hasil pack</string>
     <string name="pack_button">Pack menjadi .cpk</string>
     <string name="pack_collecting">Mengumpulkan %1$d file…</string>
+    <string name="pack_cc2_encrypt">Enkripsi CC2 (Naruto Storm)</string>
     <string name="pack_done">Pack selesai: %1$d file masuk ke .cpk baru.</string>
+    <string name="pack_done_cc2">Pack selesai: %1$d file masuk ke .cpk baru, payload terenkripsi CC2 (Naruto Storm).</string>
     <string name="pack_failed">Gagal pack: %1$s</string>
 
     <!-- Ganti satu file -->
@@ -58,6 +61,7 @@
     <string name="replace_verifying">Memverifikasi TOC hasil build…</string>
     <string name="replace_writing">Menulis ke file asal…</string>
     <string name="replace_done">%1$s berhasil diganti. Cadangan file asli tersimpan di folder cadangan aplikasi.</string>
+    <string name="replace_done_cc2">%1$s berhasil diganti dan dienkripsi ulang CC2 (Naruto Storm). Cadangan file asli tersimpan di folder cadangan aplikasi.</string>
     <string name="replace_failed">Gagal mengganti file: %1$s</string>
     <string name="replace_backup_none">Belum ada cadangan untuk arsip ini.</string>
     <string name="replace_backup_info">Cadangan: %1$s</string>

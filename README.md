@@ -1,4 +1,4 @@
-# YACpkTool Android — v1
+# YACpkTool Android — v9
 
 Rebuild [YACpkTool](https://github.com/Brolijah/YACpkTool) (C# .NET Framework 4.6,
 CLI Windows, sudah diarsipkan) menjadi aplikasi Android native.
@@ -35,6 +35,12 @@ arsip CPK CRIWARE.
 4. **CRILAYLA** — dekompresi diimplementasikan penuh (port CriPakTools
    `DecompressCRILAYLA`, terverifikasi round-trip 9/9). Entri terkompresi
    diekstrak lewat decoder, bukan ditandai "belum didukung".
+5. **Enkripsi CC2 (v9)** — payload CPK Naruto Storm terenkripsi XOR
+   CyberConnect2 (keystream identik tiap entri). Ekstrak mendeteksi dan
+   mendekripsinya otomatis sebelum CRILAYLA; replace mengenkripsi ulang
+   file pengganti bila entri aslinya terenkripsi; pack punya opsi
+   "Enkripsi CC2 (Naruto Storm)". Terbukti membuka `1rocbod1.xfbin`
+   dari `data1.cpk` Storm 4 Lite.
 
 ## Struktur kode
 
@@ -44,6 +50,7 @@ app/src/main/java/com/yacpktool/android/
     UtfTable.kt   # tabel @UTF: reader + writer (versi 0/1)
     UtfMask.kt    # mask/unmask tabel (XOR keystream 0x655f/0x4115)
     Crilayla.kt   # dekompresi CRILAYLA
+    Cc2Crypto.kt  # enkripsi/dekripsi XOR CC2 (Naruto Storm)
     CpkEntry.kt   # model entri + header
     CpkReader.kt  # parse header/TOC/ITOC/ETOC + ekstraksi
     CpkWriter.kt  # pack CPK baru (streaming, codec none)

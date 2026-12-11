@@ -11,6 +11,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.yacpktool.android.R
+import com.yacpktool.android.cpk.Cc2Crypto
 import com.yacpktool.android.cpk.CpkEntry
 import com.yacpktool.android.cpk.CpkReader
 import com.yacpktool.android.cpk.CpkWriter
@@ -146,6 +147,7 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
             _busyLive.postValue(true)
             runCatching {
                 CpkReader.lastOffsetCorrection = null
+                CpkReader.lastCc2DecryptedCount = 0
                 val root = DocumentFile.fromTreeUri(app, destTreeUri)
                     ?: error("Tidak bisa membuka folder tujuan")
                 var done = 0
@@ -196,11 +198,17 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                     _progressLive.postValue(done * 100 / entries.size)
                 }
                 val summary = app.getString(R.string.extract_done, done - failed, failed)
-                val correction = CpkReader.lastOffsetCorrection
-                val withCorrection = if (correction != null) {
-                    app.getString(R.string.extract_offset_corrected, summary, correction)
+                val cc2Count = CpkReader.lastCc2DecryptedCount
+                val withCc2 = if (cc2Count > 0) {
+                    app.getString(R.string.extract_cc2_decrypted, summary, cc2Count)
                 } else {
                     summary
+                }
+                val correction = CpkReader.lastOffsetCorrection
+                val withCorrection = if (correction != null) {
+                    app.getString(R.string.extract_offset_corrected, withCc2, correction)
+                } else {
+                    withCc2
                 }
                 _statusLive.postValue(
                     if (firstError != null) {
@@ -223,11 +231,20 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             _busyLive.postValue(true)
             runCatching {
+                CpkReader.lastCc2DecryptedCount = 0
                 app.contentResolver.openOutputStream(destUri, "wt")?.use { out ->
                     CpkReader.streamEntry(src, entry, out)
                 } ?: error("Tidak bisa membuka file tujuan")
+                val doneMsg = app.getString(R.string.extract_single_done, entry.displayName)
                 _statusLive.postValue(
-                    app.getString(R.string.extract_single_done, entry.displayName),
+                    if (CpkReader.lastCc2DecryptedCount > 0) {
+                        app.getString(
+                            R.string.extract_cc2_decrypted, doneMsg,
+                            CpkReader.lastCc2DecryptedCount,
+                        )
+                    } else {
+                        doneMsg
+                    },
                 )
             }.onFailure { e ->
                 _statusLive.postValue(app.getString(R.string.extract_failed, e.message ?: "?"))
@@ -258,9 +275,11 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Pack isi folder [folderTreeUri] menjadi .cpk baru (codec none,
-     * align 2048), ditulis ke [outputUri].
+     * align 2048), ditulis ke [outputUri]. Bila [encryptCc2] true,
+     * payload tiap entri dienkripsi CC2 (Naruto Storm) agar game
+     * bisa membacanya.
      */
-    fun packFolder(folderTreeUri: Uri, outputUri: Uri) {
+    fun packFolder(folderTreeUri: Uri, outputUri: Uri, encryptCc2: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
             _busyLive.postValue(true)
             _progressLive.postValue(0)
@@ -286,8 +305,9 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                         storedSize = file.length(),
                         extractSize = file.length(),
                         openStored = {
-                            app.contentResolver.openInputStream(file.uri)
+                            val input = app.contentResolver.openInputStream(file.uri)
                                 ?: error("Tidak bisa membaca $relPath")
+                            if (encryptCc2) Cc2Crypto.XorInputStream(input) else input
                         },
                     )
                 }
@@ -295,7 +315,11 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                     CpkWriter.build(out, packEntries, CpkWriter.DEFAULT_ALIGN)
                 } ?: error("Tidak bisa membuka file tujuan")
                 _statusLive.postValue(
-                    app.getString(R.string.pack_done, packEntries.size),
+                    if (encryptCc2) {
+                        app.getString(R.string.pack_done_cc2, packEntries.size)
+                    } else {
+                        app.getString(R.string.pack_done, packEntries.size)
+                    },
                 )
             }.onFailure { e ->
                 _statusLive.postValue(app.getString(R.string.pack_failed, e.message ?: "?"))
@@ -376,6 +400,11 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                 // Cocokkan target lewat indeks pertama (bukan equals) agar
                 // entri duplikat di TOC tidak ikut terganti.
                 val targetIndex = archive.entries.indexOf(target)
+                // Arsip Naruto Storm: payload entri asli terenkripsi
+                // CC2 dan game selalu mendekripsi — file pengganti
+                // harus dienkripsi ulang, entri lain disalin mentah
+                // apa adanya (sudah terenkripsi).
+                val targetCc2 = CpkReader.isEntryCc2Encrypted(src, target)
                 val packEntries = archive.entries.mapIndexed { idx, e ->
                     if (idx == targetIndex) {
                         CpkWriter.PackEntry(
@@ -385,8 +414,10 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                             storedSize = replacementSize,
                             extractSize = replacementSize,
                             openStored = {
-                                app.contentResolver.openInputStream(replacementUri)
+                                val input = app.contentResolver
+                                    .openInputStream(replacementUri)
                                     ?: error("Tidak bisa membaca file pengganti")
+                                if (targetCc2) Cc2Crypto.XorInputStream(input) else input
                             },
                         )
                     } else {
@@ -426,7 +457,11 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                 // 6) Muat ulang arsip dari dokumen yang sudah diubah.
                 reloadSource(uri)
                 _statusLive.postValue(
-                    app.getString(R.string.replace_done, target.displayName),
+                    if (targetCc2) {
+                        app.getString(R.string.replace_done_cc2, target.displayName)
+                    } else {
+                        app.getString(R.string.replace_done, target.displayName)
+                    },
                 )
             }.onFailure { e ->
                 _statusLive.postValue(app.getString(R.string.replace_failed, e.message ?: "?"))
