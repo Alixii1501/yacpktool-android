@@ -18,6 +18,7 @@
     <string name="archive_empty">Belum ada arsip dibuka. Buka file .cpk dulu lewat tombol di atas.</string>
     <string name="archive_info">%1$d entri · %2$d terkompresi (CRILAYLA)\nTotal asli: %3$s · Total tersimpan: %4$s</string>
     <string name="search_hint">Cari nama file…</string>
+    <string name="uncompressed_only">Hanya tanpa badge (tidak terkompresi)</string>
     <string name="select_all">Pilih semua</string>
     <string name="clear_selection">Bersihkan pilihan</string>
     <string name="extract_selected">Ekstrak terpilih</string>

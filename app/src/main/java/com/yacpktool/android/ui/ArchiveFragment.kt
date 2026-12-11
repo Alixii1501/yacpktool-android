@@ -85,6 +85,7 @@ class ArchiveFragment : Fragment() {
             }
         })
 
+        binding.uncompressedOnlyCheck.setOnCheckedChangeListener { _, _ -> applyFilter() }
         binding.selectAllButton.setOnClickListener { adapter.selectAll() }
         binding.clearSelectionButton.setOnClickListener { adapter.clearSelection() }
         binding.extractSelectedButton.setOnClickListener {
@@ -121,10 +122,13 @@ class ArchiveFragment : Fragment() {
     }
 
     private fun applyFilter() {
-        val filtered = if (query.isBlank()) {
+        var filtered = if (query.isBlank()) {
             allEntries
         } else {
             allEntries.filter { it.displayName.contains(query, ignoreCase = true) }
+        }
+        if (_binding?.uncompressedOnlyCheck?.isChecked == true) {
+            filtered = filtered.filter { !it.compressed }
         }
         adapter.submitList(filtered)
         binding.emptyText.visibility =
