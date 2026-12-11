@@ -241,6 +241,12 @@ object CpkReader {
     // ------------------------------------------------------------------
 
     /**
+     * Koreksi offset terakhir yang ditemukan pemindaian magic CRILAYLA
+     * (untuk diagnostik konvensi offset arsip), null bila tidak ada.
+     */
+    var lastOffsetCorrection: Long? = null
+
+    /**
      * Baca payload tersimpan satu entri (mentah). Untuk entri
      * terkompresi, kembalikan hasil dekompresi CRILAYLA (dan validasi
      * ukurannya terhadap ExtractSize).
@@ -250,7 +256,49 @@ object CpkReader {
             "Entri '${entry.displayName}' terlalu besar untuk dibaca sekaligus (${entry.fileSize} byte)"
         }
         val stored = source.readAt(entry.fileOffset, entry.fileSize.toInt())
-        return decodeStored(entry, stored)
+        if (!entry.compressed || Crilayla.isCompressed(stored)) {
+            return decodeStored(entry, stored)
+        }
+        // Magic tidak ada di offset hasil hitungan: konvensi offset
+        // arsip ini mungkin berbeda (mis. repack versi Lite). Pindai
+        // jendela ±2 MB mencari header CRILAYLA yang ukuran hasil
+        // dekompresinya cocok persis dengan ExtractSize entri ini.
+        val healed = scanForCrilayla(source, entry)
+        if (healed != null) {
+            val (delta, blob) = healed
+            lastOffsetCorrection = delta
+            return decodeStored(entry, blob)
+        }
+        return decodeStored(entry, stored) // melempar error informatif
+    }
+
+    /** Cari blob CRILAYLA entri ini di sekitar offset hitungan. */
+    private fun scanForCrilayla(source: DataSource, entry: CpkEntry): Pair<Long, ByteArray>? {
+        val window = 2L * 1024 * 1024
+        val start = maxOf(0L, entry.fileOffset - window)
+        val end = minOf(source.size, entry.fileOffset + window)
+        if (end - start < 16) return null
+        val buf = source.readAt(start, (end - start).toInt())
+        val magic = "CRILAYLA".toByteArray(Charsets.US_ASCII)
+        var i = 0
+        while (i + 16 <= buf.size) {
+            var match = true
+            for (j in magic.indices) {
+                if (buf[i + j] != magic[j]) { match = false; break }
+            }
+            if (match) {
+                val uncompressed = UtfTable.readI32LE(buf, i + 8).toLong()
+                if (uncompressed + 0x100 == entry.extractSize) {
+                    val foundOffset = start + i
+                    if (foundOffset + entry.fileSize <= source.size) {
+                        val blob = source.readAt(foundOffset, entry.fileSize.toInt())
+                        return (foundOffset - entry.fileOffset) to blob
+                    }
+                }
+            }
+            i++
+        }
+        return null
     }
 
     /** Alirkan payload satu entri ke [out] (chunk 64 KB untuk entri mentah). */

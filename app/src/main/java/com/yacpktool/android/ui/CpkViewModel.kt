@@ -145,6 +145,7 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             _busyLive.postValue(true)
             runCatching {
+                CpkReader.lastOffsetCorrection = null
                 val root = DocumentFile.fromTreeUri(app, destTreeUri)
                     ?: error("Tidak bisa membuka folder tujuan")
                 var done = 0
@@ -173,11 +174,17 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                     _progressLive.postValue(done * 100 / entries.size)
                 }
                 val summary = app.getString(R.string.extract_done, done - failed, failed)
+                val correction = CpkReader.lastOffsetCorrection
+                val withCorrection = if (correction != null) {
+                    app.getString(R.string.extract_offset_corrected, summary, correction)
+                } else {
+                    summary
+                }
                 _statusLive.postValue(
                     if (firstError != null) {
-                        app.getString(R.string.extract_done_with_error, summary, firstError)
+                        app.getString(R.string.extract_done_with_error, withCorrection, firstError)
                     } else {
-                        summary
+                        withCorrection
                     },
                 )
             }.onFailure { e ->
