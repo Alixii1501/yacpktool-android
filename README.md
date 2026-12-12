@@ -1,4 +1,4 @@
-# YACpkTool Android — v10
+# YACpkTool Android — v11
 
 Rebuild [YACpkTool](https://github.com/Brolijah/YACpkTool) (C# .NET Framework 4.6,
 CLI Windows, sudah diarsipkan) menjadi aplikasi Android native.
@@ -27,21 +27,35 @@ arsip CPK CRIWARE.
    folder, atau tekan lama satu entri untuk mengekstraknya ke satu file.
 2. **Pack** — pack folder menjadi `.cpk` baru (codec none, align 2048),
    struktur folder dipertahankan sebagai DirName.
-3. **Ganti** — ganti satu file di dalam `.cpk` (seperti `-R` upstream,
-   eksperimental): cadangan otomatis file asli, bangun CPK baru di file
-   temp, verifikasi dengan membaca ulang TOC, baru tulis ke file asal.
-   Entri lain disalin apa adanya (termasuk yang terkompresi CRILAYLA).
-   Cadangan bisa dipulihkan dan diekspor.
-4. **CRILAYLA** — dekompresi diimplementasikan penuh (port CriPakTools
-   `DecompressCRILAYLA`, terverifikasi round-trip 9/9). Entri terkompresi
-   diekstrak lewat decoder, bukan ditandai "belum didukung".
+3. **Patch** — patch in-place satu entri di dalam `.cpk` (v11):
+   payload pengganti (CRILAYLA bila entri asli terkompresi, enkripsi
+   ulang CC2 bila entri asli terenkripsi) ditimpa di offset asli
+   entri, sisa ruang di-nol-kan. Header, TOC, dan offset lain tidak
+   disentuh; ukuran file tidak berubah. Syarat: ukuran file
+   pengganti sama persis dengan ExtractSize asli dan hasil kompres
+   muat di FileSize tersimpan asli. Cadangan otomatis file asli,
+   patch di salinan temp, verifikasi (ukuran sama, daftar entri
+   utuh, entri terdekode = pengganti), baru tulis ke file asal +
+   verifikasi ukuran pasca-tulis. Cadangan bisa dipulihkan (dengan
+   verifikasi ukuran) dan diekspor.
+   Cara lama "Ganti" yang membangun ulang seluruh `.cpk`
+   **dinonaktifkan**: hasilnya terbukti membuat Naruto Storm 4 Lite
+   infinite loading (2026-12-12) karena writer bangun-ulang membuang
+   ETOC/ITOC/GTOC + kolom header/TOC dan mengisi
+   EnabledPackedSize/DataSize tidak sesuai format.
+4. **CRILAYLA** — dekompresi dan kompresi diimplementasikan penuh.
+   Dekoder port CriPakTools `DecompressCRILAYLA` (round-trip 9/9).
+   Enkoder (v11) hash-chain dalam + optimal parsing DP model biaya
+   bit persis, port setia enkoder C acuan: pada `1rocbod1.xfbin`
+   hasil edit (2.569.442 byte) blob-nya 625.726 byte, muat di ruang
+   entri asli 633.116 byte, round-trip byte-per-byte identik.
 5. **Enkripsi CC2 (v9)** — payload CPK Naruto Storm terenkripsi XOR
    CyberConnect2 (keystream identik tiap entri). Ekstrak mendeteksi dan
-   mendekripsinya otomatis sebelum CRILAYLA; replace mengenkripsi ulang
-   file pengganti bila entri aslinya terenkripsi; pack punya opsi
+   mendekripsinya otomatis sebelum CRILAYLA; patch mengenkripsi ulang
+   payload pengganti bila entri aslinya terenkripsi; pack punya opsi
    "Enkripsi CC2 (Naruto Storm)". Terbukti membuka `1rocbod1.xfbin`
    dari `data1.cpk` Storm 4 Lite.
-6. **Pencarian entri (v10)** — tab Ganti punya kotak pencarian di atas
+6. **Pencarian entri (v10)** — tab Patch punya kotak pencarian di atas
    pemilih entri (substring jalur lengkap, tidak peka huruf besar/kecil,
    jumlah hasil ditampilkan, entri terpilih dipertahankan saat
    menyaring dan ditampilkan eksplisit). Tab Arsip menampilkan jumlah
@@ -54,7 +68,7 @@ app/src/main/java/com/yacpktool/android/
   cpk/
     UtfTable.kt   # tabel @UTF: reader + writer (versi 0/1)
     UtfMask.kt    # mask/unmask tabel (XOR keystream 0x655f/0x4115)
-    Crilayla.kt   # dekompresi CRILAYLA
+    Crilayla.kt   # kompresi + dekompresi CRILAYLA
     Cc2Crypto.kt  # enkripsi/dekripsi XOR CC2 (Naruto Storm)
     CpkEntry.kt   # model entri + header
     CpkReader.kt  # parse header/TOC/ITOC/ETOC + ekstraksi
@@ -64,7 +78,7 @@ app/src/main/java/com/yacpktool/android/
     CpkViewModel.kt    # state + semua operasi IO (Dispatchers.IO)
     ArchiveFragment.kt # daftar isi + ekstrak
     PackFragment.kt    # pack folder -> .cpk
-    ReplaceFragment.kt # ganti satu file + pulihkan cadangan
+    ReplaceFragment.kt # patch in-place satu entri + pulihkan cadangan
     EntryAdapter.kt    # RecyclerView entri
 ```
 

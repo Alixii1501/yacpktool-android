@@ -15,6 +15,7 @@ import com.yacpktool.android.cpk.Cc2Crypto
 import com.yacpktool.android.cpk.CpkEntry
 import com.yacpktool.android.cpk.CpkReader
 import com.yacpktool.android.cpk.CpkWriter
+import com.yacpktool.android.cpk.Crilayla
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -25,7 +26,7 @@ import java.nio.ByteBuffer
 
 /**
  * State bersama tiga tab: arsip .cpk yang sedang dibuka + semua
- * operasi file (ekstrak / pack / ganti). Semua IO jalan di
+ * operasi file (ekstrak / pack / patch). Semua IO jalan di
  * Dispatchers.IO; UI mengamati LiveData.
  *
  * Akses file .cpk memakai ParcelFileDescriptor (positional read via
@@ -53,7 +54,7 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
     val busyLive: LiveData<Boolean> get() = _busyLive
     private val _busyLive = MutableLiveData(false)
 
-    /** File cadangan terakhir (dibuat otomatis sebelum replace). */
+    /** File cadangan terakhir (dibuat otomatis sebelum patch). */
     val backupLive: LiveData<File?> get() = _backupLive
     private val _backupLive = MutableLiveData<File?>()
 
@@ -358,32 +359,127 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ------------------------------------------------------------------
-    // Ganti satu file (eksperimental, seperti -R upstream)
+    // Patch in-place satu entri (v11)
     // ------------------------------------------------------------------
 
     /**
-     * Ganti [target] di dalam .cpk dengan file [replacementUri].
-     * Urutan aman: 1) cadangan file .cpk asli, 2) bangun CPK baru ke
-     * file temp, 3) verifikasi dengan membaca ulang TOC-nya, 4) baru
-     * tulis ke dokumen asal. Bila langkah 2/3 gagal, file asal
-     * TIDAK disentuh. Entri lain disalin apa adanya (termasuk yang
-     * terkompresi CRILAYLA — payload tersimpannya dipertahankan).
+     * Patch [target] di dalam .cpk dengan file [replacementUri] TANPA
+     * membangun ulang arsip: payload pengganti (CRILAYLA bila entri
+     * asli terkompresi, mentah bila tidak; dienkripsi ulang CC2 bila
+     * entri asli terdeteksi terenkripsi) ditimpa di offset asli entri,
+     * sisa ruang entri di-nol-kan. Header, TOC, dan offset lain tidak
+     * disentuh sama sekali dan ukuran file hasil sama persis — jalur
+     * "Ganti" bangun-ulang lama terbukti membuat game infinite
+     * loading (2026-12-12) dan sudah dinonaktifkan.
+     *
+     * Syarat (ditolak dengan pesan jelas, tidak ada yang disentuh):
+     * ukuran file pengganti sama persis dengan ExtractSize asli, dan
+     * payload hasil kompres+enkripsi <= FileSize tersimpan asli.
+     *
+     * Urutan aman: 1) validasi + bangun payload + verifikasi payload
+     * terdekode balik sama persis, 2) cadangan .cpk asli, 3) salin
+     * .cpk ke temp dan patch di temp, 4) verifikasi temp (ukuran
+     * sama, daftar entri utuh, entri target terdekode = pengganti),
+     * 5) tulis temp ke dokumen asal, 6) verifikasi ukuran asal
+     * pasca-tulis + dekode ulang entri dari asal. Bila langkah 5/6
+     * gagal, status melaporkan dengan jelas dan cadangan tetap ada
+     * untuk Pulihkan.
      */
-    fun replaceEntry(target: CpkEntry, replacementUri: Uri) {
+    fun patchEntry(target: CpkEntry, replacementUri: Uri) {
         val archive = _archiveLive.value ?: return
         val src = source ?: return
         val uri = sourceUri ?: return
         val sourceName = _sourceNameLive.value ?: "file.cpk"
+        if (_busyLive.value == true) return
+        _busyLive.value = true
         viewModelScope.launch(Dispatchers.IO) {
-            _busyLive.postValue(true)
-            _progressLive.postValue(0)
+            _progressLive.postValue(-1)
+            var tempFile: File? = null
             runCatching {
-                // 1) Ukuran file pengganti.
+                // 1) Validasi ukuran pengganti = ExtractSize asli.
                 val replacementSize = app.contentResolver
                     .openFileDescriptor(replacementUri, "r")?.use { it.statSize }
                     ?: error("Tidak bisa membaca file pengganti")
+                require(replacementSize == target.extractSize) {
+                    app.getString(
+                        R.string.patch_size_mismatch,
+                        replacementSize,
+                        target.extractSize,
+                    )
+                }
+                require(replacementSize <= Crilayla.MAX_COMPRESS_SIZE) {
+                    app.getString(
+                        R.string.patch_entry_too_large,
+                        replacementSize,
+                        Crilayla.MAX_COMPRESS_SIZE,
+                    )
+                }
+                require(target.fileSize <= Crilayla.MAX_COMPRESS_SIZE + 32768L) {
+                    app.getString(
+                        R.string.patch_entry_too_large,
+                        target.fileSize,
+                        Crilayla.MAX_COMPRESS_SIZE,
+                    )
+                }
+                require(target.fileOffset >= 0 && target.fileSize >= 0 &&
+                    target.fileOffset + target.fileSize <= src.size) {
+                    "Entri target di luar file (offset=${target.fileOffset} size=${target.fileSize})"
+                }
 
-                // 2) Cadangan file .cpk asli.
+                // Pastikan offset entri benar-benar menunjuk payload-nya
+                // (bukan hasil koreksi pemindaian): payload asli di
+                // offset itu harus terdekode menjadi ExtractSize byte.
+                // Bila tidak, patch di offset itu berbahaya — tolak.
+                val originalStored = src.readAt(target.fileOffset, target.fileSize.toInt())
+                val originalDecoded = decodeStoredStrict(target, originalStored)
+                require(originalDecoded.size.toLong() == target.extractSize) {
+                    "Payload asli entri tidak terdekode di offset-nya " +
+                        "(${originalDecoded.size} != ${target.extractSize}); patch dibatalkan"
+                }
+                val targetCc2 = Cc2Crypto.isCc2Encrypted(originalStored)
+
+                // 2) Baca pengganti, bangun payload, cek muat.
+                _statusLive.postValue(
+                    app.getString(
+                        if (target.compressed) {
+                            R.string.patch_compressing
+                        } else {
+                            R.string.patch_preparing
+                        },
+                    ),
+                )
+                val replacement = app.contentResolver.openInputStream(replacementUri)?.use {
+                    it.readBytes()
+                } ?: error("Tidak bisa membaca file pengganti")
+                require(replacement.size.toLong() == target.extractSize) {
+                    app.getString(
+                        R.string.patch_size_mismatch,
+                        replacement.size.toLong(),
+                        target.extractSize,
+                    )
+                }
+                val plainPayload = if (target.compressed) {
+                    Crilayla.compress(replacement)
+                } else {
+                    replacement
+                }
+                val payload = if (targetCc2) Cc2Crypto.cc2Xor(plainPayload) else plainPayload
+                require(payload.size.toLong() <= target.fileSize) {
+                    app.getString(
+                        R.string.patch_too_big,
+                        payload.size.toLong(),
+                        target.fileSize,
+                    )
+                }
+                // Payload harus terdekode balik persis file pengganti
+                // sebelum apa pun disentuh.
+                val roundTrip = decodeStoredStrict(target, payload)
+                require(roundTrip.contentEquals(replacement)) {
+                    "Verifikasi payload gagal: hasil dekode tidak sama dengan file pengganti"
+                }
+
+                // 3) Cadangan .cpk asli (setelah semua validasi lulus,
+                // agar penolakan tidak menimpa cadangan sebelumnya).
                 _statusLive.postValue(app.getString(R.string.replace_backing_up))
                 val backupsDir = File(app.getExternalFilesDir(null), "backups")
                 if (!backupsDir.exists()) backupsDir.mkdirs()
@@ -392,101 +488,158 @@ class CpkViewModel(application: Application) : AndroidViewModel(application) {
                 app.contentResolver.openInputStream(uri)?.use { input ->
                     FileOutputStream(backup).use { input.copyTo(it) }
                 } ?: error("Tidak bisa membaca file .cpk asli")
+                require(backup.length() == src.size) {
+                    "Cadangan tidak utuh (${backup.length()} != ${src.size} byte); patch dibatalkan"
+                }
                 _backupLive.postValue(backup)
 
-                // 3) Bangun CPK baru ke file temp.
-                _statusLive.postValue(app.getString(R.string.replace_building))
-                val tempFile = File(app.cacheDir, "replace-${System.currentTimeMillis()}.cpk")
-                // Cocokkan target lewat indeks pertama (bukan equals) agar
-                // entri duplikat di TOC tidak ikut terganti.
-                val targetIndex = archive.entries.indexOf(target)
-                // Arsip Naruto Storm: payload entri asli terenkripsi
-                // CC2 dan game selalu mendekripsi — file pengganti
-                // harus dienkripsi ulang, entri lain disalin mentah
-                // apa adanya (sudah terenkripsi).
-                val targetCc2 = CpkReader.isEntryCc2Encrypted(src, target)
-                val packEntries = archive.entries.mapIndexed { idx, e ->
-                    if (idx == targetIndex) {
-                        CpkWriter.PackEntry(
-                            dir = e.dirName,
-                            name = e.fileName,
-                            id = e.id.toInt(),
-                            storedSize = replacementSize,
-                            extractSize = replacementSize,
-                            openStored = {
-                                val input = app.contentResolver
-                                    .openInputStream(replacementUri)
-                                    ?: error("Tidak bisa membaca file pengganti")
-                                if (targetCc2) Cc2Crypto.XorInputStream(input) else input
-                            },
-                        )
-                    } else {
-                        CpkWriter.PackEntry(
-                            dir = e.dirName,
-                            name = e.fileName,
-                            id = e.id.toInt(),
-                            storedSize = e.fileSize,
-                            extractSize = e.extractSize,
-                            openStored = { CpkReader.openStoredStream(src, e) },
-                        )
+                // 4) Salin .cpk ke temp, patch payload di offset asli.
+                _statusLive.postValue(app.getString(R.string.patch_copying))
+                val temp = File(app.cacheDir, "patch-${System.currentTimeMillis()}.cpk")
+                tempFile = temp
+                app.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(temp).use { input.copyTo(it) }
+                } ?: error("Tidak bisa membaca file .cpk asli")
+                require(temp.length() == src.size) {
+                    "Salinan temp tidak utuh (${temp.length()} != ${src.size} byte); patch dibatalkan"
+                }
+                RandomAccessFile(temp, "rw").use { raf ->
+                    raf.seek(target.fileOffset)
+                    raf.write(payload)
+                    // Nol-kan sisa ruang entri (padding seperti arsip asli).
+                    var remaining = target.fileSize - payload.size
+                    val zeros = ByteArray(64 * 1024)
+                    while (remaining > 0) {
+                        val chunk = minOf(remaining, zeros.size.toLong()).toInt()
+                        raf.write(zeros, 0, chunk)
+                        remaining -= chunk
                     }
                 }
-                FileOutputStream(tempFile).use { out ->
-                    CpkWriter.build(out, packEntries, archive.header.align)
+                require(temp.length() == src.size) {
+                    "Ukuran hasil patch berubah (${temp.length()} != ${src.size} byte); patch dibatalkan"
                 }
 
-                // 4) Verifikasi: baca ulang TOC file temp.
-                _statusLive.postValue(app.getString(R.string.replace_verifying))
-                val verified = CpkReader.parse(FileDataSource(tempFile))
+                // 5) Verifikasi temp sebelum menulis ke asal.
+                _statusLive.postValue(app.getString(R.string.patch_verifying))
+                val tempSource = FileDataSource(temp)
+                val verified = CpkReader.parse(tempSource)
                 require(verified.entries.size == archive.entries.size) {
-                    "Verifikasi gagal: jumlah entri berubah (${archive.entries.size} -> ${verified.entries.size})"
+                    "Verifikasi gagal: jumlah entri berubah " +
+                        "(${archive.entries.size} -> ${verified.entries.size})"
                 }
-                val replacedEntry = verified.entries.firstOrNull { it.fullPath == target.fullPath }
+                val targetIndex = archive.entries.indexOf(target)
+                val verifiedTarget = verified.entries.getOrNull(targetIndex)
                     ?: error("Verifikasi gagal: entri target hilang")
-                require(replacedEntry.extractSize == replacementSize) {
-                    "Verifikasi gagal: ukuran entri target ${replacedEntry.extractSize} != $replacementSize"
+                require(
+                    verifiedTarget.fileOffset == target.fileOffset &&
+                        verifiedTarget.fileSize == target.fileSize &&
+                        verifiedTarget.extractSize == target.extractSize,
+                ) { "Verifikasi gagal: metadata entri target berubah" }
+                val verifiedDecoded = decodeStoredStrict(
+                    verifiedTarget,
+                    tempSource.readAt(verifiedTarget.fileOffset, verifiedTarget.fileSize.toInt()),
+                )
+                require(verifiedDecoded.contentEquals(replacement)) {
+                    "Verifikasi gagal: entri hasil patch tidak sama dengan file pengganti"
                 }
 
-                // 5) Tulis file temp ke dokumen asal.
-                _statusLive.postValue(app.getString(R.string.replace_writing))
+                // 6) Tulis temp ke dokumen asal, lalu verifikasi asal.
+                _statusLive.postValue(app.getString(R.string.patch_writing))
                 app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                    FileInputStream(tempFile).use { it.copyTo(out) }
+                    FileInputStream(temp).use { it.copyTo(out) }
                 } ?: error("Tidak bisa membuka file .cpk untuk ditulis")
-                tempFile.delete()
-
-                // 6) Muat ulang arsip dari dokumen yang sudah diubah.
+                val writtenSize = app.contentResolver
+                    .openFileDescriptor(uri, "r")?.use { it.statSize }
+                    ?: error("Tidak bisa memeriksa ukuran file .cpk setelah ditulis")
+                require(writtenSize == src.size) {
+                    app.getString(R.string.patch_write_size_mismatch, writtenSize, src.size)
+                }
                 reloadSource(uri)
+                val reloaded = _archiveLive.value
+                    ?: error("Arsip tidak terbaca setelah patch")
+                val reloadedTarget = reloaded.entries.getOrNull(targetIndex)
+                    ?: error("Entri target hilang setelah patch")
+                val reloadedDecoded = decodeStoredStrict(
+                    reloadedTarget,
+                    source!!.readAt(reloadedTarget.fileOffset, reloadedTarget.fileSize.toInt()),
+                )
+                require(reloadedDecoded.contentEquals(replacement)) {
+                    "Verifikasi pasca-tulis gagal: entri di file asal tidak sama " +
+                        "dengan file pengganti. Pulihkan dari cadangan."
+                }
                 _statusLive.postValue(
                     if (targetCc2) {
-                        app.getString(R.string.replace_done_cc2, target.displayName)
+                        app.getString(
+                            R.string.patch_done_cc2,
+                            target.displayName,
+                            payload.size.toLong(),
+                            target.fileSize,
+                        )
                     } else {
-                        app.getString(R.string.replace_done, target.displayName)
+                        app.getString(
+                            R.string.patch_done,
+                            target.displayName,
+                            payload.size.toLong(),
+                            target.fileSize,
+                        )
                     },
                 )
             }.onFailure { e ->
-                _statusLive.postValue(app.getString(R.string.replace_failed, e.message ?: "?"))
+                _statusLive.postValue(app.getString(R.string.patch_failed, e.message ?: "?"))
             }
+            tempFile?.delete()
             _progressLive.postValue(-1)
             _busyLive.postValue(false)
         }
     }
 
-    /** Pulihkan file .cpk dari cadangan terakhir. */
+    /**
+     * Dekode payload tersimpan [stored] milik [entry] secara ketat
+     * (tanpa pemindaian koreksi offset): dekripsi CC2 bila terdeteksi,
+     * dekompresi CRILAYLA bila entri terkompresi; untuk entri mentah
+     * kembalikan [CpkEntry.extractSize] byte pertama (sisanya padding).
+     */
+    private fun decodeStoredStrict(entry: CpkEntry, stored: ByteArray): ByteArray {
+        val decoded = CpkReader.decodeStored(entry, stored)
+        return if (!entry.compressed && decoded.size.toLong() > entry.extractSize) {
+            decoded.copyOf(entry.extractSize.toInt())
+        } else {
+            decoded
+        }
+    }
+
+    /**
+     * Pulihkan file .cpk dari cadangan terakhir, lalu verifikasi
+     * ukuran file asal sama persis dengan cadangan (menutup celah
+     * penyalinan SAF terpotong yang dicurigai 2026-12-12).
+     */
     fun restoreBackup() {
         val backup = _backupLive.value ?: return
         val uri = sourceUri ?: return
+        if (_busyLive.value == true) return
+        _busyLive.value = true
         viewModelScope.launch(Dispatchers.IO) {
-            _busyLive.postValue(true)
+            _progressLive.postValue(-1)
             runCatching {
                 require(backup.exists()) { "File cadangan tidak ditemukan" }
+                val backupSize = backup.length()
+                require(backupSize > 0) { "File cadangan kosong" }
+                _statusLive.postValue(app.getString(R.string.restore_copying))
                 app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     FileInputStream(backup).use { it.copyTo(out) }
                 } ?: error("Tidak bisa membuka file .cpk untuk ditulis")
+                val writtenSize = app.contentResolver
+                    .openFileDescriptor(uri, "r")?.use { it.statSize }
+                    ?: error("Tidak bisa memeriksa ukuran file .cpk setelah dipulihkan")
+                require(writtenSize == backupSize) {
+                    app.getString(R.string.restore_size_mismatch, writtenSize, backupSize)
+                }
                 reloadSource(uri)
                 _statusLive.postValue(app.getString(R.string.restore_done))
             }.onFailure { e ->
                 _statusLive.postValue(app.getString(R.string.restore_failed, e.message ?: "?"))
             }
+            _progressLive.postValue(-1)
             _busyLive.postValue(false)
         }
     }

@@ -20,10 +20,13 @@ import com.yacpktool.android.cpk.CpkEntry
 import com.yacpktool.android.databinding.FragmentReplaceBinding
 
 /**
- * Tab Ganti: ganti satu file di dalam .cpk (seperti -R upstream,
- * eksperimental). Aplikasi selalu mencadangkan .cpk asli dulu,
- * membangun CPK baru di file temp, memverifikasi TOC-nya, baru
- * menulis ke dokumen asal. Cadangan bisa dipulihkan / diekspor.
+ * Tab Patch: patch in-place satu entri di dalam .cpk (v11) —
+ * payload pengganti ditimpa di offset asli entri tanpa membangun
+ * ulang arsip. Jalur "Ganti" bangun-ulang lama dinonaktifkan karena
+ * hasilnya terbukti membuat game infinite loading. Aplikasi selalu
+ * mencadangkan .cpk asli dulu, mem-patch salinan temp,
+ * memverifikasinya, baru menulis ke dokumen asal. Cadangan bisa
+ * dipulihkan / diekspor.
  */
 class ReplaceFragment : Fragment() {
 
@@ -111,14 +114,14 @@ class ReplaceFragment : Fragment() {
         binding.pickReplacementButton.setOnClickListener {
             openReplacementLauncher.launch(arrayOf("*/*"))
         }
-        binding.replaceButton.setOnClickListener {
+        binding.patchButton.setOnClickListener {
             val target = selectedEntry
             val replacement = replacementUri
             if (target == null || replacement == null) {
                 Toast.makeText(requireContext(), R.string.replace_incomplete, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            viewModel.replaceEntry(target, replacement)
+            viewModel.patchEntry(target, replacement)
         }
         binding.restoreButton.setOnClickListener {
             viewModel.restoreBackup()
@@ -200,7 +203,7 @@ class ReplaceFragment : Fragment() {
     }
 
     private fun updateReplaceButton() {
-        binding.replaceButton.isEnabled = selectedEntry != null && replacementUri != null
+        binding.patchButton.isEnabled = selectedEntry != null && replacementUri != null
     }
 
     private fun queryNameAndSize(uri: Uri): Pair<String?, Long> {

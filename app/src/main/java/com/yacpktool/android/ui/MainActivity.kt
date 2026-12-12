@@ -14,7 +14,7 @@ import com.yacpktool.android.databinding.ActivityMainBinding
 
 /**
  * Activity utama: buka file .cpk lewat SAF, tiga tab
- * (Arsip / Pack / Ganti). Semua operasi file ada di CpkViewModel.
+ * (Arsip / Pack / Patch). Semua operasi file ada di CpkViewModel.
  */
 class MainActivity : AppCompatActivity() {
 

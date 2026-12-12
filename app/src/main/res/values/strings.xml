@@ -12,7 +12,7 @@
     <!-- Tab -->
     <string name="tab_archive">Arsip</string>
     <string name="tab_pack">Pack</string>
-    <string name="tab_replace">Ganti</string>
+    <string name="tab_replace">Patch</string>
 
     <!-- Arsip -->
     <string name="archive_empty">Belum ada arsip dibuka. Buka file .cpk dulu lewat tombol di atas.</string>
@@ -49,10 +49,11 @@
     <string name="pack_done_cc2">Pack selesai: %1$d file masuk ke .cpk baru, payload terenkripsi CC2 (Naruto Storm).</string>
     <string name="pack_failed">Gagal pack: %1$s</string>
 
-    <!-- Ganti satu file -->
-    <string name="replace_title">Ganti satu file di dalam .cpk (eksperimental)</string>
-    <string name="replace_desc">Seperti perintah -R YACpkTool: satu entri diganti isinya, entri lain disalin apa adanya (termasuk yang terkompresi CRILAYLA). Aplikasi SELALU mencadangkan .cpk asli dulu, membangun CPK baru di file temp, memverifikasi TOC-nya, dan baru menulis ke file asal. Bila verifikasi gagal, file asal tidak disentuh. Ukuran file pengganti boleh berbeda — CPK dibangun ulang dengan offset baru.</string>
-    <string name="entry_label">Entri yang diganti</string>
+    <!-- Patch in-place satu entri -->
+    <string name="patch_title">Patch satu file di dalam .cpk (in-place)</string>
+    <string name="patch_desc">Satu entri ditimpa di posisi aslinya di dalam .cpk: file pengganti dikompres CRILAYLA (bila entri asli terkompresi) dan dienkripsi ulang CC2 bila entri asli terenkripsi, lalu ditulis di offset asli entri. Header, tabel isi, dan offset lain tidak disentuh, ukuran file .cpk tidak berubah. Syarat: ukuran file pengganti sama persis dengan ukuran asli entri, dan hasil kompres muat di ruang tersimpan entri asli. Aplikasi mencadangkan .cpk asli dulu, mem-patch salinan temp, memverifikasinya, baru menulis ke file asal dan memeriksa ukurannya. Perlu ruang bebas sekitar 2× ukuran .cpk (cadangan + temp).</string>
+    <string name="patch_replace_disabled_warning">Cara lama “Ganti” yang membangun ulang seluruh .cpk sudah dinonaktifkan: hasilnya terbukti membuat game loading tanpa akhir. Gunakan Patch in-place ini.</string>
+    <string name="entry_label">Entri yang di-patch</string>
     <string name="entry_search_hint">Cari entri, mis. 1roc…</string>
     <string name="entry_search_count">%1$d dari %2$d entri cocok</string>
     <string name="entry_search_none">Tidak ada entri yang cocok dengan pencarian.</string>
@@ -60,19 +61,27 @@
     <string name="entry_none_selected">Belum ada entri terpilih.</string>
     <string name="pick_replacement">Pilih file pengganti</string>
     <string name="replace_file_chosen">Pengganti: %1$s (%2$s)</string>
-    <string name="replace_button">Ganti file di dalam .cpk</string>
+    <string name="patch_button">Patch file di dalam .cpk</string>
     <string name="replace_incomplete">Pilih entri dan file pengganti dulu.</string>
+    <string name="patch_compressing">Mengompres file pengganti (CRILAYLA)…</string>
+    <string name="patch_preparing">Menyiapkan payload pengganti…</string>
+    <string name="patch_size_mismatch">Ukuran file pengganti %1$d byte tidak sama dengan ukuran asli entri %2$d byte. Patch in-place hanya bisa untuk file berukuran sama persis; tidak ada yang diubah.</string>
+    <string name="patch_entry_too_large">Entri/file pengganti %1$d byte melebihi batas patch %2$d byte; tidak ada yang diubah.</string>
+    <string name="patch_too_big">Hasil kompres+enkripsi %1$d byte tidak muat di ruang entri asli %2$d byte. Patch dibatalkan, tidak ada yang diubah.</string>
     <string name="replace_backing_up">Mencadangkan .cpk asli…</string>
-    <string name="replace_building">Membangun CPK baru…</string>
-    <string name="replace_verifying">Memverifikasi TOC hasil build…</string>
-    <string name="replace_writing">Menulis ke file asal…</string>
-    <string name="replace_done">%1$s berhasil diganti. Cadangan file asli tersimpan di folder cadangan aplikasi.</string>
-    <string name="replace_done_cc2">%1$s berhasil diganti dan dienkripsi ulang CC2 (Naruto Storm). Cadangan file asli tersimpan di folder cadangan aplikasi.</string>
-    <string name="replace_failed">Gagal mengganti file: %1$s</string>
+    <string name="patch_copying">Menyalin .cpk dan mem-patch salinannya…</string>
+    <string name="patch_verifying">Memverifikasi hasil patch…</string>
+    <string name="patch_writing">Menulis ke file asal…</string>
+    <string name="patch_write_size_mismatch">Ukuran file .cpk setelah ditulis %1$d byte, seharusnya %2$d byte. File asal mungkin rusak — pulihkan dari cadangan.</string>
+    <string name="patch_done">%1$s berhasil di-patch in-place (payload %2$d dari %3$d byte ruang entri). Cadangan file asli tersimpan di folder cadangan aplikasi.</string>
+    <string name="patch_done_cc2">%1$s berhasil di-patch in-place dan dienkripsi ulang CC2 (Naruto Storm; payload %2$d dari %3$d byte ruang entri). Cadangan file asli tersimpan di folder cadangan aplikasi.</string>
+    <string name="patch_failed">Gagal patch: %1$s</string>
     <string name="replace_backup_none">Belum ada cadangan untuk arsip ini.</string>
     <string name="replace_backup_info">Cadangan: %1$s</string>
     <string name="restore_button">Pulihkan dari cadangan</string>
-    <string name="restore_done">File .cpk dipulihkan dari cadangan.</string>
+    <string name="restore_copying">Memulihkan .cpk dari cadangan…</string>
+    <string name="restore_done">File .cpk dipulihkan dari cadangan dan ukurannya terverifikasi sama.</string>
+    <string name="restore_size_mismatch">Ukuran file .cpk setelah dipulihkan %1$d byte, seharusnya %2$d byte seperti cadangan. Penyalinan mungkin terpotong — coba pulihkan lagi, atau salin cadangan manual menimpa file asal.</string>
     <string name="restore_failed">Gagal memulihkan: %1$s</string>
     <string name="export_backup">Ekspor cadangan</string>
     <string name="backup_saved">Cadangan diekspor.</string>
