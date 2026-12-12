@@ -13,24 +13,30 @@ import com.yacpktool.android.databinding.ItemEntryBinding
 class EntryAdapter(
     private var entries: List<CpkEntry> = emptyList(),
     private val selected: MutableSet<CpkEntry> = mutableSetOf(),
+    private val onSelectionChanged: () -> Unit = {},
     private val onLongClick: (CpkEntry) -> Unit = {},
 ) : RecyclerView.Adapter<EntryAdapter.ViewHolder>() {
 
     fun submitList(newEntries: List<CpkEntry>) {
+        // Pilihan TIDAK dipangkas ke daftar tampil: menyaring pencarian
+        // tidak boleh menghapus centang entri yang sedang tersembunyi.
+        // Pemangkasan hanya saat arsip berganti (lihat ArchiveFragment).
         entries = newEntries
-        selected.retainAll(newEntries.toSet())
         notifyDataSetChanged()
     }
 
     fun selectAll() {
-        selected.clear()
+        // Hanya entri yang sedang tampil (hasil saringan) yang dipilih;
+        // centang lama di luar saringan dipertahankan.
         selected.addAll(entries)
         notifyDataSetChanged()
+        onSelectionChanged()
     }
 
     fun clearSelection() {
         selected.clear()
         notifyDataSetChanged()
+        onSelectionChanged()
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -58,9 +64,14 @@ class EntryAdapter(
             }
             binding.crilaylaBadge.visibility =
                 if (entry.compressed) android.view.View.VISIBLE else android.view.View.GONE
+            // Lepas listener lama dulu: ViewHolder daur ulang masih
+            // memegang listener entri sebelumnya, dan mengubah isChecked
+            // akan memicunya sehingga pilihan entri lain ikut rusak.
+            binding.entryCheckBox.setOnCheckedChangeListener(null)
             binding.entryCheckBox.isChecked = entry in selected
             binding.entryCheckBox.setOnCheckedChangeListener { _, checked ->
                 if (checked) selected.add(entry) else selected.remove(entry)
+                onSelectionChanged()
             }
             binding.root.setOnClickListener {
                 binding.entryCheckBox.isChecked = !binding.entryCheckBox.isChecked

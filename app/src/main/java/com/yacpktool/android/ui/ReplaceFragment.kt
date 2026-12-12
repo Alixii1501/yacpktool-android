@@ -2,7 +2,10 @@ package com.yacpktool.android.ui
 
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -28,9 +31,19 @@ class ReplaceFragment : Fragment() {
     private val binding get() = _binding!!
     private val viewModel: CpkViewModel by activityViewModels()
 
-    private var entries: List<CpkEntry> = emptyList()
+    private var allEntries: List<CpkEntry> = emptyList()
+    private var filteredEntries: List<CpkEntry> = emptyList()
+    private var query: String = ""
     private var selectedEntry: CpkEntry? = null
     private var replacementUri: Uri? = null
+
+    // Posisi Spinner yang dipasang programatis saat filter diterapkan
+    // (adapter baru memicu callback posisi 0, setSelection memicu callback
+    // posisi terpilih). Callback untuk posisi-posisi ini segera setelah
+    // filter diabaikan supaya entri terpilih tidak tertimpa hasil
+    // saringan pertama; pilihan manual user sesudahnya tetap diterima.
+    private val programmaticPositions = mutableSetOf<Int>()
+    private var programmaticAtMs: Long = 0L
 
     private val openReplacementLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -64,15 +77,36 @@ class ReplaceFragment : Fragment() {
                 position: Int,
                 id: Long,
             ) {
-                selectedEntry = entries.getOrNull(position)
-                updateReplaceButton()
+                val entry = filteredEntries.getOrNull(position)
+                val programmatic = position in programmaticPositions &&
+                    SystemClock.uptimeMillis() - programmaticAtMs < 1000L
+                if (programmatic) {
+                    // Callback dari pemasangan adapter/seleksi programatis
+                    // saat menyaring: pilihan user dipertahankan apa adanya.
+                    programmaticPositions.remove(position)
+                    return
+                }
+                if (entry != null) {
+                    selectedEntry = entry
+                    updateSelectedEntryText()
+                    updateReplaceButton()
+                }
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) {
-                selectedEntry = null
-                updateReplaceButton()
+                // Hasil saringan kosong bukan berarti pilihan dibatalkan:
+                // entri terpilih tetap dipertahankan.
             }
         }
+
+        binding.entrySearchEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString().orEmpty()
+                applyEntryFilter()
+            }
+        })
 
         binding.pickReplacementButton.setOnClickListener {
             openReplacementLauncher.launch(arrayOf("*/*"))
@@ -94,16 +128,11 @@ class ReplaceFragment : Fragment() {
         }
 
         viewModel.archiveLive.observe(viewLifecycleOwner) { archive ->
-            entries = archive?.entries ?: emptyList()
-            val adapter = ArrayAdapter(
-                requireContext(),
-                android.R.layout.simple_spinner_item,
-                entries.map { it.displayName },
-            )
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            binding.entrySpinner.adapter = adapter
-            binding.entrySpinner.isEnabled = entries.isNotEmpty()
-            binding.pickReplacementButton.isEnabled = entries.isNotEmpty()
+            allEntries = archive?.entries ?: emptyList()
+            // Arsip baru: pilihan lama yang tidak ada di arsip ini gugur.
+            if (selectedEntry !in allEntries) selectedEntry = null
+            applyEntryFilter()
+            binding.pickReplacementButton.isEnabled = allEntries.isNotEmpty()
             updateReplaceButton()
         }
         viewModel.backupLive.observe(viewLifecycleOwner) { backup ->
@@ -114,6 +143,59 @@ class ReplaceFragment : Fragment() {
             } else {
                 getString(R.string.replace_backup_none)
             }
+        }
+    }
+
+    /**
+     * Saring daftar entri Spinner menurut kata pencarian (substring pada
+     * jalur lengkap, tidak peka huruf besar/kecil; kosong = semua).
+     * Entri terpilih TIDAK diubah oleh penyaringan: bila masih ada di
+     * hasil saringan, Spinner diarahkan ke posisinya; bila tidak, pilihan
+     * tetap dipertahankan dan ditampilkan di teks "Terpilih:".
+     */
+    private fun applyEntryFilter() {
+        val q = query.trim()
+        filteredEntries = if (q.isEmpty()) {
+            allEntries
+        } else {
+            allEntries.filter { it.displayName.contains(q, ignoreCase = true) }
+        }
+        if (selectedEntry == null) {
+            selectedEntry = filteredEntries.firstOrNull()
+        }
+        val adapter = ArrayAdapter(
+            requireContext(),
+            android.R.layout.simple_spinner_item,
+            filteredEntries.map { it.displayName },
+        )
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        val selectedIndex = filteredEntries.indexOf(selectedEntry)
+        programmaticPositions.clear()
+        programmaticPositions.add(0)
+        if (selectedIndex > 0) programmaticPositions.add(selectedIndex)
+        programmaticAtMs = SystemClock.uptimeMillis()
+        binding.entrySpinner.adapter = adapter
+        if (selectedIndex > 0) binding.entrySpinner.setSelection(selectedIndex)
+        binding.entrySpinner.isEnabled = filteredEntries.isNotEmpty()
+        binding.entrySearchCountText.text = when {
+            allEntries.isEmpty() -> ""
+            filteredEntries.isEmpty() -> getString(R.string.entry_search_none)
+            else -> getString(
+                R.string.entry_search_count,
+                filteredEntries.size,
+                allEntries.size,
+            )
+        }
+        updateSelectedEntryText()
+        updateReplaceButton()
+    }
+
+    private fun updateSelectedEntryText() {
+        val selected = selectedEntry
+        binding.selectedEntryText.text = if (selected == null) {
+            getString(R.string.entry_none_selected)
+        } else {
+            getString(R.string.entry_selected, selected.displayName)
         }
     }
 

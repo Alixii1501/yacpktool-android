@@ -30,6 +30,7 @@ class ArchiveFragment : Fragment() {
     private val selected = mutableSetOf<CpkEntry>()
     private lateinit var adapter: EntryAdapter
     private var allEntries: List<CpkEntry> = emptyList()
+    private var filteredCount: Int = 0
     private var query: String = ""
     private var pendingSingle: CpkEntry? = null
 
@@ -69,7 +70,10 @@ class ArchiveFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        adapter = EntryAdapter(selected = selected) { entry ->
+        adapter = EntryAdapter(
+            selected = selected,
+            onSelectionChanged = { updateResultCount() },
+        ) { entry ->
             pendingSingle = entry
             createFileLauncher.launch(entry.fileName)
         }
@@ -103,6 +107,9 @@ class ArchiveFragment : Fragment() {
 
         viewModel.archiveLive.observe(viewLifecycleOwner) { archive ->
             allEntries = archive?.entries ?: emptyList()
+            // Arsip berganti: centang entri arsip lama gugur. Penyaringan
+            // pencarian tidak memangkas pilihan (lihat EntryAdapter).
+            selected.retainAll(allEntries.toSet())
             applyFilter()
             binding.archiveInfoText.text = if (archive == null) {
                 getString(R.string.archive_empty)
@@ -126,17 +133,30 @@ class ArchiveFragment : Fragment() {
     }
 
     private fun applyFilter() {
-        var filtered = if (query.isBlank()) {
+        val q = query.trim()
+        var filtered = if (q.isEmpty()) {
             allEntries
         } else {
-            allEntries.filter { it.displayName.contains(query, ignoreCase = true) }
+            allEntries.filter { it.displayName.contains(q, ignoreCase = true) }
         }
         if (_binding?.uncompressedOnlyCheck?.isChecked == true) {
             filtered = filtered.filter { !it.compressed }
         }
         adapter.submitList(filtered)
+        filteredCount = filtered.size
+        updateResultCount()
         binding.emptyText.visibility =
             if (filtered.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun updateResultCount() {
+        if (_binding == null) return
+        binding.resultCountText.text = getString(
+            R.string.archive_result_count,
+            filteredCount,
+            allEntries.size,
+            selected.size,
+        )
     }
 
     override fun onDestroyView() {

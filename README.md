@@ -1,4 +1,4 @@
-# YACpkTool Android — v9
+# YACpkTool Android — v10
 
 Rebuild [YACpkTool](https://github.com/Brolijah/YACpkTool) (C# .NET Framework 4.6,
 CLI Windows, sudah diarsipkan) menjadi aplikasi Android native.
@@ -41,6 +41,11 @@ arsip CPK CRIWARE.
    file pengganti bila entri aslinya terenkripsi; pack punya opsi
    "Enkripsi CC2 (Naruto Storm)". Terbukti membuka `1rocbod1.xfbin`
    dari `data1.cpk` Storm 4 Lite.
+6. **Pencarian entri (v10)** — tab Ganti punya kotak pencarian di atas
+   pemilih entri (substring jalur lengkap, tidak peka huruf besar/kecil,
+   jumlah hasil ditampilkan, entri terpilih dipertahankan saat
+   menyaring dan ditampilkan eksplisit). Tab Arsip menampilkan jumlah
+   hasil/terpilih, dan centang pilihan tidak lagi hilang saat menyaring.
 
 ## Struktur kode
 

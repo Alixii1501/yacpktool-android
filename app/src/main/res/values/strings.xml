@@ -32,6 +32,7 @@
     <string name="extract_one_failed">Gagal mengekstrak %1$s: %2$s</string>
     <string name="extract_single_done">%1$s berhasil diekstrak.</string>
     <string name="archive_list_empty">Tidak ada entri yang cocok.</string>
+    <string name="archive_result_count">Menampilkan %1$d dari %2$d entri · %3$d terpilih</string>
 
     <!-- Pack -->
     <string name="pack_title">Pack folder menjadi .cpk</string>
@@ -52,6 +53,11 @@
     <string name="replace_title">Ganti satu file di dalam .cpk (eksperimental)</string>
     <string name="replace_desc">Seperti perintah -R YACpkTool: satu entri diganti isinya, entri lain disalin apa adanya (termasuk yang terkompresi CRILAYLA). Aplikasi SELALU mencadangkan .cpk asli dulu, membangun CPK baru di file temp, memverifikasi TOC-nya, dan baru menulis ke file asal. Bila verifikasi gagal, file asal tidak disentuh. Ukuran file pengganti boleh berbeda — CPK dibangun ulang dengan offset baru.</string>
     <string name="entry_label">Entri yang diganti</string>
+    <string name="entry_search_hint">Cari entri, mis. 1roc…</string>
+    <string name="entry_search_count">%1$d dari %2$d entri cocok</string>
+    <string name="entry_search_none">Tidak ada entri yang cocok dengan pencarian.</string>
+    <string name="entry_selected">Terpilih: %1$s</string>
+    <string name="entry_none_selected">Belum ada entri terpilih.</string>
     <string name="pick_replacement">Pilih file pengganti</string>
     <string name="replace_file_chosen">Pengganti: %1$s (%2$s)</string>
     <string name="replace_button">Ganti file di dalam .cpk</string>
